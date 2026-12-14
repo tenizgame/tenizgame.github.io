@@ -781,9 +781,15 @@ function renderTable(data) {
    Render Editable Table
 --------------------------------------------------------- */
 function renderEditableTable(data) {
+    // v117: Name is editable (admin merge: set the merged record's
+    // name back to the player's old name; the game adopts it on
+    // stats retrieval). Escape for the value attribute.
+    const safeName = String(data.name ?? "")
+        .replace(/&/g, "&amp;").replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return `
     <table class="player-table">
-        <tr><th>Name</th><td>${data.name}</td></tr>
+        <tr><th>Name</th><td><input type="text" id="edit-name" value="${safeName}"></td></tr>
 
         <tr><th>Played</th><td><input type="number" id="edit-played" value="${data.played}"></td></tr>
         <tr><th>Wins</th><td><input type="number" id="edit-wins" value="${data.wins}"></td></tr>
@@ -852,6 +858,20 @@ async function savePlayerEdits() {
 
 	editableFields.forEach(check);
 
+	// v117: Name (string field, handled separately from numeric
+	// check()). No duplicate-name check by design: admin may set a
+	// name still held by the player's old record and deletes that
+	// record manually. Blank name blocks the whole save.
+	const nameEl = document.getElementById("edit-name");
+	if (nameEl) {
+		const newName = nameEl.value.trim();
+		if (!newName) {
+			alert("Name cannot be blank. Nothing was saved.");
+			return;
+		}
+		if (newName !== original.name) updates.name = newName;
+	}
+
 	// ⭐ Auto‑recompute winpct ONLY if wins or played changed
 	if ("wins" in updates || "played" in updates) {
 		const newWins = updates.wins !== undefined ? updates.wins : original.wins;
@@ -878,10 +898,11 @@ async function savePlayerEdits() {
     alert("Player updated.");
     editMode = false;
 
-    // Refresh the doc
+    // Refresh the doc (v117: query by the effective name — after a
+    // rename the original name would fetch the wrong record)
     const refreshed = await getDocs(query(
         collection(db, "leaderboard"),
-        where("name", "==", original.name),
+        where("name", "==", updates.name !== undefined ? updates.name : original.name),
         limit(5)
     ));
 
